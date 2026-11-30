@@ -8,6 +8,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
 import java.util.Stack;
@@ -294,6 +295,37 @@ public class Grafo {
             total += this.lista.get(i).size();
         }
         return this.direcionado ? total : total / 2;
+    }
+
+    public List<EntradaAdjacencia> getAdjacencias(Vertice u) {
+        int idx = getIndiceVertice(u);
+        if (idx < 0) {
+            return Collections.emptyList();
+        }
+        return Collections.unmodifiableList(this.lista.get(idx));
+    }
+
+    /**
+     * Verifica se todas as conexões na lista de adjacência são bidirecionais com mesmo peso.
+     */
+    public boolean isBidirecional() {
+        for (int u = 0; u < this.n; u++) {
+            Vertice vertU = this.vertices.get(u);
+            for (EntradaAdjacencia entrada : this.lista.get(u)) {
+                int vIdx = this.vertices.indexOf(entrada.getVizinho());
+                boolean encontrouVolta = false;
+                for (EntradaAdjacencia volta : this.lista.get(vIdx)) {
+                    if (volta.getVizinho().equals(vertU) && volta.getPeso() == entrada.getPeso()) {
+                        encontrouVolta = true;
+                        break;
+                    }
+                }
+                if (!encontrouVolta) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     // =========================================================================
@@ -662,14 +694,23 @@ public class Grafo {
         public Vertice origem;
         public Map<Vertice, Integer> distancias = new LinkedHashMap<>();
         public Map<Vertice, Vertice> predecessores = new LinkedHashMap<>();
+        public List<Vertice> ordemProcessados = new ArrayList<>();
 
         public List<Vertice> reconstruirCaminho(Vertice destino) {
+            // PASSO 1 – VERIFICAR SE O DESTINO É ALCANÇÁVEL
+            if (destino == null || distancias.getOrDefault(destino, INFINITO) == INFINITO) {
+                return Collections.emptyList();
+            }
+
+            // PASSO 2 – PERCORRER OS PREDECESSORES DE TRÁS PARA FRENTE
             List<Vertice> caminho = new ArrayList<>();
             Vertice atual = destino;
             while (atual != null) {
                 caminho.add(0, atual);
                 atual = predecessores.get(atual);
             }
+
+            // PASSO 3 – VALIDAR E ENTREGAR A ROTA DA ORIGEM AO DESTINO
             if (caminho.isEmpty() || !caminho.get(0).equals(origem)) {
                 return Collections.emptyList();
             }
@@ -678,11 +719,15 @@ public class Grafo {
     }
 
     public ResultadoDijkstra dijkstra(String rotuloOrigem) {
+        return dijkstra(rotuloOrigem, false);
+    }
+
+    public ResultadoDijkstra dijkstra(String rotuloOrigem, boolean exibirPassoAPasso) {
         Vertice orig = getVerticePorRotulo(rotuloOrigem);
         if (orig == null) {
             throw new IllegalArgumentException("Vértice de origem não encontrado: " + rotuloOrigem);
         }
-        return dijkstra(orig);
+        return dijkstra(orig, exibirPassoAPasso);
     }
 
     /**
@@ -706,24 +751,40 @@ public class Grafo {
      * Exige pesos não negativos.
      */
     public ResultadoDijkstra dijkstra(Vertice origem) {
+        return dijkstra(origem, false);
+    }
+
+    /**
+     * Implementa Dijkstra com seleção linear (sem heap) e opção de rastreamento passo a passo.
+     * Em caso de empate na menor distância, escolhe o vértice em ordem alfabética (compareTo).
+     */
+    public ResultadoDijkstra dijkstra(Vertice origem, boolean exibirPassoAPasso) {
+        // PASSO 1 – INICIALIZAR AS ESTRUTURAS DE CONTROLE
         ResultadoDijkstra res = new ResultadoDijkstra();
         res.origem = origem;
 
         for (Vertice v : this.vertices) {
-            res.distancias.put(v, INFINITO);
-            res.predecessores.put(v, null);
+            res.distancias.put(v, INFINITO);  // Ainda não conhecemos rota até v.
+            res.predecessores.put(v, null);   // Não há predecessor registrado (NULO).
         }
-        res.distancias.put(origem, 0);
+        res.distancias.put(origem, 0);        // Custo para chegar à origem = zero.
 
         Set<Vertice> naoVisitados = new HashSet<>(this.vertices);
 
+        if (exibirPassoAPasso) {
+            System.out.println("Estado inicial -> distancia: " + formatarDistancias(res.distancias)
+                    + " | anterior: " + formatarPredecessores(res.predecessores));
+        }
+
+        // PASSO 2 – REPETIR A ESCOLHA DO MENOR CUSTO (seleção linear)
+        int iteracao = 0;
         while (!naoVisitados.isEmpty()) {
             Vertice u = null;
             int menorDist = INFINITO;
 
             for (Vertice v : naoVisitados) {
                 int d = res.distancias.get(v);
-                if (d < menorDist) {
+                if (d != INFINITO && (d < menorDist || (d == menorDist && (u == null || v.compareTo(u) < 0)))) {
                     menorDist = d;
                     u = v;
                 }
@@ -733,22 +794,130 @@ public class Grafo {
                 break;
             }
 
+            iteracao++;
             naoVisitados.remove(u);
+            res.ordemProcessados.add(u);
+
+            if (exibirPassoAPasso) {
+                System.out.println("\nIteração " + iteracao + " — Processando: " + u + " (distância = " + menorDist + ")");
+            }
+
+            // PASSO 3 – EXAMINAR ARESTAS QUE SAEM DE u (relaxamento)
+            int uIdx = this.vertices.indexOf(u);
+            for (EntradaAdjacencia entrada : this.lista.get(uIdx)) {
+                Vertice v = entrada.getVizinho();
+                int peso = entrada.getPeso();
+                if (peso < 0) {
+                    throw new IllegalStateException("Dijkstra não suporta arestas com peso negativo!");
+                }
+                if (naoVisitados.contains(v)) {
+                    relaxar(u, v, peso, res.distancias, res.predecessores);
+                }
+            }
+
+            if (exibirPassoAPasso) {
+                System.out.println("  distancia: " + formatarDistancias(res.distancias));
+                System.out.println("  anterior : " + formatarPredecessores(res.predecessores));
+            }
+        }
+
+        // PASSO 4 – DEVOLVER OS RESULTADOS
+        return res;
+    }
+
+    /**
+     * Versão com fila de prioridade (PriorityQueue, equivalente ao heapq do Python).
+     * Utilizada no desafio opcional (Parte VII) do Estudo Dirigido de Dijkstra.
+     */
+    public ResultadoDijkstra dijkstraComHeap(String rotuloOrigem, boolean exibirPassoAPasso) {
+        Vertice orig = getVerticePorRotulo(rotuloOrigem);
+        if (orig == null) {
+            throw new IllegalArgumentException("Vértice de origem não encontrado: " + rotuloOrigem);
+        }
+        return dijkstraComHeap(orig, exibirPassoAPasso);
+    }
+
+    public ResultadoDijkstra dijkstraComHeap(Vertice origem, boolean exibirPassoAPasso) {
+        ResultadoDijkstra res = new ResultadoDijkstra();
+        res.origem = origem;
+
+        for (Vertice v : this.vertices) {
+            res.distancias.put(v, INFINITO);
+            res.predecessores.put(v, null);
+        }
+        res.distancias.put(origem, 0);
+
+        Set<Vertice> visitados = new HashSet<>();
+        PriorityQueue<EntradaAdjacencia> heap = new PriorityQueue<>((a, b) -> {
+            int cmp = Integer.compare(a.getPeso(), b.getPeso());
+            return (cmp != 0) ? cmp : a.getVizinho().compareTo(b.getVizinho());
+        });
+        heap.offer(new EntradaAdjacencia(origem, 0));
+
+        int iteracao = 0;
+        while (!heap.isEmpty()) {
+            EntradaAdjacencia topo = heap.poll();
+            Vertice u = topo.getVizinho();
+            int distAtual = topo.getPeso();
+
+            if (visitados.contains(u) || distAtual > res.distancias.get(u)) {
+                continue;
+            }
+
+            iteracao++;
+            visitados.add(u);
+            res.ordemProcessados.add(u);
+
+            if (exibirPassoAPasso) {
+                System.out.println("\nIteração " + iteracao + " (Heap) — Processando: "
+                        + u + " (distância = " + distAtual + ")");
+            }
 
             int uIdx = this.vertices.indexOf(u);
             for (EntradaAdjacencia entrada : this.lista.get(uIdx)) {
                 Vertice v = entrada.getVizinho();
-                if (naoVisitados.contains(v)) {
-                    int peso = entrada.getPeso();
-                    if (peso < 0) {
-                        throw new IllegalStateException("Dijkstra não suporta arestas com peso negativo!");
-                    }
-                    relaxar(u, v, peso, res.distancias, res.predecessores);
+                int peso = entrada.getPeso();
+                if (peso < 0) {
+                    throw new IllegalStateException("Dijkstra não suporta arestas com peso negativo!");
                 }
+                if (!visitados.contains(v)) {
+                    if (relaxar(u, v, peso, res.distancias, res.predecessores)) {
+                        heap.offer(new EntradaAdjacencia(v, res.distancias.get(v)));
+                    }
+                }
+            }
+
+            if (exibirPassoAPasso) {
+                System.out.println("  distancia: " + formatarDistancias(res.distancias));
+                System.out.println("  anterior : " + formatarPredecessores(res.predecessores));
             }
         }
 
         return res;
+    }
+
+    public String formatarDistancias(Map<Vertice, Integer> distancias) {
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < this.vertices.size(); i++) {
+            Vertice v = this.vertices.get(i);
+            int d = distancias.getOrDefault(v, INFINITO);
+            sb.append(v).append("=").append(d == INFINITO ? "∞" : d);
+            if (i < this.vertices.size() - 1) sb.append(", ");
+        }
+        sb.append("}");
+        return sb.toString();
+    }
+
+    public String formatarPredecessores(Map<Vertice, Vertice> predecessores) {
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < this.vertices.size(); i++) {
+            Vertice v = this.vertices.get(i);
+            Vertice p = predecessores.get(v);
+            sb.append(v).append("=").append(p == null ? "NULO" : p);
+            if (i < this.vertices.size() - 1) sb.append(", ");
+        }
+        sb.append("}");
+        return sb.toString();
     }
 
     /**
