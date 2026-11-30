@@ -24,6 +24,7 @@ import java.util.Stack;
  * - Estudo Dirigido (DIM0549 - UFRN): Construção e Percurso em Grafos (Etapas 1, 2, 3, 6, 7, 8, 9 com Dijkstra e DFS Iterativa).
  * - Aula 12 (DIM0549): MatrizPonderada (INFINITO), ListaPonderada (vizinho, peso), CustoCaminho com validação, Relaxar e InserirArcoPonderado.
  * - Estudo Dirigido (Bellman-Ford): Lista de arestas na ordem de inserção, Bellman-Ford com parada antecipada e detecção de ciclo negativo alcançável.
+ * - Estudo Dirigido (Floyd-Warshall): Matrizes dist/prox para todos os pares, programação dinâmica por intermediários e detecção de ciclo negativo pela diagonal.
  */
 public class Grafo {
     public static final int INFINITO = Integer.MAX_VALUE;
@@ -1093,6 +1094,205 @@ public class Grafo {
         // PASSO 4 – DEVOLVER RESULTADOS
         res.possuiCicloNegativo = false;
         return res;
+    }
+
+    // =========================================================================
+    // ESTUDO DIRIGIDO — ALGORITMO DE FLOYD-WARSHALL (TODOS OS PARES)
+    // =========================================================================
+
+    /**
+     * Estrutura de retorno contendo a matriz inicial D^(0), a matriz final de
+     * distâncias mínimas, a matriz de próximos passos (prox) e o indicador de ciclo negativo.
+     */
+    public static class ResultadoFloydWarshall {
+        public final List<Vertice> vertices;
+        public final int[][] distInicial;
+        public final int[][] dist;
+        public final int[][] prox;
+        public final boolean temCicloNegativo;
+
+        public ResultadoFloydWarshall(List<Vertice> vertices, int[][] distInicial,
+                                      int[][] dist, int[][] prox, boolean temCicloNegativo) {
+            this.vertices = vertices;
+            this.distInicial = distInicial;
+            this.dist = dist;
+            this.prox = prox;
+            this.temCicloNegativo = temCicloNegativo;
+        }
+
+        public int getDistancia(String origemRotulo, String destinoRotulo) {
+            int i = indiceDe(origemRotulo);
+            int j = indiceDe(destinoRotulo);
+            return dist[i][j];
+        }
+
+        public List<Vertice> reconstruirCaminho(String origemRotulo, String destinoRotulo) {
+            return reconstruirCaminho(vertices.get(indiceDe(origemRotulo)), vertices.get(indiceDe(destinoRotulo)));
+        }
+
+        /**
+         * Reconstrói o caminho mínimo entre origem e destino utilizando a matriz prox[i][j].
+         * Retorna lista vazia se o par for inalcançável ou se houver ciclo negativo no grafo.
+         */
+        public List<Vertice> reconstruirCaminho(Vertice origem, Vertice destino) {
+            if (temCicloNegativo || origem == null || destino == null) {
+                return Collections.emptyList();
+            }
+
+            int i = vertices.indexOf(origem);
+            int j = vertices.indexOf(destino);
+            if (i < 0 || j < 0) {
+                return Collections.emptyList();
+            }
+
+            // PASSO 1 – VERIFICAR SE HÁ ROTA
+            if (i == j) {
+                return Collections.singletonList(origem); // Caminho trivial.
+            }
+            if (prox[i][j] == -1 || dist[i][j] == INFINITO) {
+                return Collections.emptyList(); // Destino inalcançável.
+            }
+
+            // PASSO 2 – CAMINHAR USANDO A MATRIZ prox
+            List<Vertice> caminho = new ArrayList<>();
+            caminho.add(origem);
+            int atual = i;
+            int passos = 0;
+
+            while (atual != j) {
+                atual = prox[atual][j];
+                if (atual == -1 || ++passos > vertices.size()) {
+                    return Collections.emptyList();
+                }
+                caminho.add(vertices.get(atual));
+            }
+            return caminho;
+        }
+
+        private int indiceDe(String rotulo) {
+            for (int i = 0; i < vertices.size(); i++) {
+                if (vertices.get(i).getRotulo().equalsIgnoreCase(rotulo.trim())) {
+                    return i;
+                }
+            }
+            throw new IllegalArgumentException("Vértice não encontrado: " + rotulo);
+        }
+    }
+
+    public ResultadoFloydWarshall floydWarshall() {
+        return floydWarshall(false);
+    }
+
+    /**
+     * Implementa o algoritmo de Floyd-Warshall com matriz de custos (dist) e
+     * matriz de próximos passos (prox) para reconstrução das rotas.
+     */
+    public ResultadoFloydWarshall floydWarshall(boolean exibirPassoAPasso) {
+        int tamanho = this.vertices.size();
+        int[][] dist = new int[tamanho][tamanho];
+        int[][] prox = new int[tamanho][tamanho];
+
+        // PASSO 1 (CriarMatrizes) – INICIALIZAR MATRIZES dist e prox
+        for (int i = 0; i < tamanho; i++) {
+            for (int j = 0; j < tamanho; j++) {
+                dist[i][j] = (i == j) ? 0 : INFINITO;
+                prox[i][j] = -1; // NULO: ainda não conhecemos uma rota.
+            }
+        }
+
+        // PASSO 2 (CriarMatrizes) – INSERIR ARESTAS ORIENTADAS
+        for (Aresta aresta : this.arestas) {
+            int u = this.vertices.indexOf(aresta.getOrigem());
+            int v = this.vertices.indexOf(aresta.getDestino());
+            int peso = aresta.getPeso();
+            if (u >= 0 && v >= 0 && peso < dist[u][v]) {
+                dist[u][v] = peso; // Registrar menor aresta direta.
+                prox[u][v] = v;    // Primeiro salto é o próprio destino.
+            }
+        }
+
+        int[][] distInicial = copiarMatriz(dist);
+        if (exibirPassoAPasso) {
+            imprimirMatrizFloydWarshall("Matriz inicial D^(0):", distInicial);
+        }
+
+        // PASSO 1 (Floyd-Warshall) – CONSIDERAR CADA VÉRTICE INTERMEDIÁRIO k
+        for (int k = 0; k < tamanho; k++) {
+            // PASSO 2 – ANALISAR TODOS OS PARES i -> j
+            for (int i = 0; i < tamanho; i++) {
+                for (int j = 0; j < tamanho; j++) {
+                    if (dist[i][k] != INFINITO && dist[k][j] != INFINITO) {
+                        int candidato = dist[i][k] + dist[k][j];
+                        // Relaxamento apenas diante de melhora estrita (<)
+                        if (candidato < dist[i][j]) {
+                            dist[i][j] = candidato;
+                            prox[i][j] = prox[i][k];
+                        }
+                    }
+                }
+            }
+
+            if (exibirPassoAPasso) {
+                imprimirMatrizFloydWarshall("Intermediário k = " + this.vertices.get(k) + ":", dist);
+            }
+        }
+
+        // PASSO 3 – VERIFICAR CICLOS NEGATIVOS PELA DIAGONAL PRINCIPAL
+        boolean temCicloNegativo = false;
+        for (int v = 0; v < tamanho; v++) {
+            if (dist[v][v] < 0) {
+                temCicloNegativo = true;
+            }
+        }
+
+        return new ResultadoFloydWarshall(
+                new ArrayList<>(this.vertices), distInicial, dist, prox, temCicloNegativo);
+    }
+
+    private static int[][] copiarMatriz(int[][] origem) {
+        int[][] copia = new int[origem.length][];
+        for (int i = 0; i < origem.length; i++) {
+            copia[i] = Arrays.copyOf(origem[i], origem[i].length);
+        }
+        return copia;
+    }
+
+    public void imprimirMatrizFloydWarshall(String titulo, int[][] matrizDist) {
+        System.out.println("\n" + titulo);
+        int tamanho = this.vertices.size();
+        System.out.print("     ");
+        for (int j = 0; j < tamanho; j++) {
+            System.out.printf("%5s", this.vertices.get(j));
+        }
+        System.out.println();
+
+        for (int i = 0; i < tamanho; i++) {
+            System.out.printf("  %-3s", this.vertices.get(i));
+            for (int j = 0; j < tamanho; j++) {
+                String val = (matrizDist[i][j] == INFINITO) ? "∞" : String.valueOf(matrizDist[i][j]);
+                System.out.printf("%5s", val);
+            }
+            System.out.println();
+        }
+    }
+
+    public void imprimirMatrizProxFloydWarshall(String titulo, int[][] prox) {
+        System.out.println("\n" + titulo);
+        int tamanho = this.vertices.size();
+        System.out.print("     ");
+        for (int j = 0; j < tamanho; j++) {
+            System.out.printf("%5s", this.vertices.get(j));
+        }
+        System.out.println();
+
+        for (int i = 0; i < tamanho; i++) {
+            System.out.printf("  %-3s", this.vertices.get(i));
+            for (int j = 0; j < tamanho; j++) {
+                String val = (prox[i][j] == -1) ? "–" : this.vertices.get(prox[i][j]).getRotulo();
+                System.out.printf("%5s", val);
+            }
+            System.out.println();
+        }
     }
 
     /**
