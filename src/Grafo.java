@@ -767,10 +767,13 @@ public class Grafo {
                            Map<Vertice, Integer> dist, Map<Vertice, Vertice> pai) {
         int distU = dist.getOrDefault(u, INFINITO);
         int distV = dist.getOrDefault(v, INFINITO);
-        if (distU != INFINITO && distU + peso < distV) {
-            dist.put(v, distU + peso);
-            pai.put(v, u);
-            return true;
+        if (distU != INFINITO) {
+            long candidato = (long) distU + (long) peso;
+            if (candidato < (long) distV) {
+                dist.put(v, (int) Math.max(Integer.MIN_VALUE + 1, Math.min(Integer.MAX_VALUE - 1, candidato)));
+                pai.put(v, u);
+                return true;
+            }
         }
         return false;
     }
@@ -788,6 +791,10 @@ public class Grafo {
      * Em caso de empate na menor distância, escolhe o vértice em ordem alfabética (compareTo).
      */
     public ResultadoDijkstra dijkstra(Vertice origem, boolean exibirPassoAPasso) {
+        if (origem == null || !this.vertices.contains(origem)) {
+            throw new IllegalArgumentException("Vértice de origem inválido ou ausente no grafo: " + origem);
+        }
+
         // PASSO 1 – INICIALIZAR AS ESTRUTURAS DE CONTROLE
         ResultadoDijkstra res = new ResultadoDijkstra();
         res.origem = origem;
@@ -867,6 +874,10 @@ public class Grafo {
     }
 
     public ResultadoDijkstra dijkstraComHeap(Vertice origem, boolean exibirPassoAPasso) {
+        if (origem == null || !this.vertices.contains(origem)) {
+            throw new IllegalArgumentException("Vértice de origem inválido ou ausente no grafo: " + origem);
+        }
+
         ResultadoDijkstra res = new ResultadoDijkstra();
         res.origem = origem;
 
@@ -1021,6 +1032,10 @@ public class Grafo {
      */
     public ResultadoBellmanFord bellmanFord(Vertice origem, List<Aresta> ordemArestas,
                                             boolean paradaAntecipada, boolean exibirPassoAPasso) {
+        if (origem == null || !this.vertices.contains(origem)) {
+            throw new IllegalArgumentException("Vértice de origem inválido ou ausente no grafo: " + origem);
+        }
+
         ResultadoBellmanFord res = new ResultadoBellmanFord();
         res.origem = origem;
 
@@ -1049,10 +1064,10 @@ public class Grafo {
                 int distU = res.distancias.getOrDefault(u, INFINITO);
                 // Relaxamento apenas quando u é alcançável e há melhora estrita (<)
                 if (distU != INFINITO) {
-                    int candidato = distU + peso;
+                    long candidato = (long) distU + (long) peso;
                     int distV = res.distancias.getOrDefault(v, INFINITO);
-                    if (candidato < distV) {
-                        res.distancias.put(v, candidato);
+                    if (candidato < (long) distV) {
+                        res.distancias.put(v, (int) Math.max(Integer.MIN_VALUE + 1, candidato));
                         res.predecessores.put(v, u);
                         mudou = true;
                     }
@@ -1084,7 +1099,7 @@ public class Grafo {
 
             int distU = res.distancias.getOrDefault(u, INFINITO);
             int distV = res.distancias.getOrDefault(v, INFINITO);
-            if (distU != INFINITO && distU + peso < distV) {
+            if (distU != INFINITO && (long) distU + (long) peso < (long) distV) {
                 res.possuiCicloNegativo = true;
                 res.arestaCicloNegativo = aresta;
                 return res;
@@ -1222,10 +1237,10 @@ public class Grafo {
             for (int i = 0; i < tamanho; i++) {
                 for (int j = 0; j < tamanho; j++) {
                     if (dist[i][k] != INFINITO && dist[k][j] != INFINITO) {
-                        int candidato = dist[i][k] + dist[k][j];
+                        long candidato = (long) dist[i][k] + (long) dist[k][j];
                         // Relaxamento apenas diante de melhora estrita (<)
-                        if (candidato < dist[i][j]) {
-                            dist[i][j] = candidato;
+                        if (candidato < (long) dist[i][j]) {
+                            dist[i][j] = (int) Math.max(Integer.MIN_VALUE + 1, candidato);
                             prox[i][j] = prox[i][k];
                         }
                     }
