@@ -23,6 +23,7 @@ import java.util.Stack;
  * - Estudo Dirigido (Aula 9): EhArvore, ArvoreGeradoraBFS, ArvoreGeradoraDFS, Comparação BFS x DFS, ArborescenciaBFS.
  * - Estudo Dirigido (DIM0549 - UFRN): Construção e Percurso em Grafos (Etapas 1, 2, 3, 6, 7, 8, 9 com Dijkstra e DFS Iterativa).
  * - Aula 12 (DIM0549): MatrizPonderada (INFINITO), ListaPonderada (vizinho, peso), CustoCaminho com validação, Relaxar e InserirArcoPonderado.
+ * - Estudo Dirigido (Bellman-Ford): Lista de arestas na ordem de inserção, Bellman-Ford com parada antecipada e detecção de ciclo negativo alcançável.
  */
 public class Grafo {
     public static final int INFINITO = Integer.MAX_VALUE;
@@ -82,6 +83,7 @@ public class Grafo {
     private int[][] matriz;                         // Matriz de adjacência
     private List<Vertice> vertices;                 // Lista de vértices que compõem o grafo V
     private List<List<EntradaAdjacencia>> lista;    // Lista de adjacência com pares (vizinho, peso)
+    private List<Aresta> arestas;                   // Arestas/arcos na ordem exata de inserção (Bellman-Ford)
 
     /**
      * Construtor para grafo não direcionado padrão.
@@ -108,6 +110,7 @@ public class Grafo {
         inicializarMatriz(n);
         this.vertices = new ArrayList<>();
         this.lista = new ArrayList<>();
+        this.arestas = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             this.vertices.add(new Vertice(i));
             this.lista.add(new ArrayList<>());
@@ -125,6 +128,7 @@ public class Grafo {
         inicializarMatriz(n);
         this.vertices = new ArrayList<>();
         this.lista = new ArrayList<>();
+        this.arestas = new ArrayList<>();
         for (String rotulo : rotulos) {
             this.vertices.add(new Vertice(rotulo));
             this.lista.add(new ArrayList<>());
@@ -143,6 +147,7 @@ public class Grafo {
         this.matriz = new int[0][0];
         this.vertices = new ArrayList<>();
         this.lista = new ArrayList<>();
+        this.arestas = new ArrayList<>();
     }
 
     /**
@@ -263,6 +268,23 @@ public class Grafo {
     }
 
     /**
+     * Registra ou atualiza a aresta/arco preservando a ordem exata de inserção.
+     */
+    private void registrarArestaInserida(Vertice orig, Vertice dest, int peso) {
+        for (Aresta a : this.arestas) {
+            if (a.getOrigem().equals(orig) && a.getDestino().equals(dest)) {
+                a.setPeso(peso);
+                return;
+            }
+        }
+        this.arestas.add(new Aresta(orig, dest, peso));
+    }
+
+    public List<Aresta> getArestas() {
+        return Collections.unmodifiableList(this.arestas);
+    }
+
+    /**
      * Retorna apenas os vértices vizinhos de uIdx (preservando a ordem da lista).
      */
     private List<Vertice> getVizinhos(int uIdx) {
@@ -349,6 +371,7 @@ public class Grafo {
 
         this.matriz[uIdx][vIdx] = 1;
         registrarNaLista(uIdx, dest, 1);
+        registrarArestaInserida(orig, dest, 1);
     }
 
     public void adicionarArestaDirigida(String u, String v) {
@@ -376,6 +399,8 @@ public class Grafo {
 
         registrarNaLista(uIdx, dest, peso);
         registrarNaLista(vIdx, orig, peso);
+        registrarArestaInserida(orig, dest, peso);
+        registrarArestaInserida(dest, orig, peso);
     }
 
     public void adicionarArestaPonderada(String u, String v, int peso) {
@@ -399,6 +424,7 @@ public class Grafo {
 
         this.matriz[uIdx][vIdx] = peso;
         registrarNaLista(uIdx, dest, peso);
+        registrarArestaInserida(orig, dest, peso);
     }
 
     public void adicionarArcoPonderado(String u, String v, int peso) {
@@ -433,11 +459,13 @@ public class Grafo {
         Vertice verticeV = this.vertices.get(v);
 
         registrarNaLista(u, verticeV, valor);
+        registrarArestaInserida(verticeU, verticeV, valor);
 
         // Se o grafo for não direcionado, a aresta é simétrica
         if (!this.direcionado) {
             this.matriz[v][u] = valor;
             registrarNaLista(v, verticeU, valor);
+            registrarArestaInserida(verticeV, verticeU, valor);
         }
     }
 
@@ -918,6 +946,153 @@ public class Grafo {
         }
         sb.append("}");
         return sb.toString();
+    }
+
+    // =========================================================================
+    // ESTUDO DIRIGIDO — ALGORITMO DE BELLMAN-FORD
+    // =========================================================================
+
+    /**
+     * Estrutura de retorno contendo distâncias mínimas, predecessores,
+     * indicador de ciclo negativo alcançável e número de passadas executadas.
+     */
+    public static class ResultadoBellmanFord {
+        public Vertice origem;
+        public Map<Vertice, Integer> distancias = new LinkedHashMap<>();
+        public Map<Vertice, Vertice> predecessores = new LinkedHashMap<>();
+        public boolean possuiCicloNegativo;
+        public int passadasExecutadas;
+        public Aresta arestaCicloNegativo;
+
+        /**
+         * Reconstrói o caminho mínimo da origem ao destino seguindo os predecessores.
+         * Retorna lista vazia caso exista ciclo negativo alcançável ou destino inalcançável.
+         */
+        public List<Vertice> reconstruirCaminho(Vertice destino) {
+            // PASSO 1 – VERIFICAR ALCANÇABILIDADE E AUSÊNCIA DE CICLO NEGATIVO
+            if (possuiCicloNegativo || destino == null
+                    || distancias.getOrDefault(destino, INFINITO) == INFINITO) {
+                return Collections.emptyList();
+            }
+
+            // PASSO 2 – RECUAR DO DESTINO ATÉ A ORIGEM
+            List<Vertice> caminho = new ArrayList<>();
+            Set<Vertice> visitadosNoCaminho = new HashSet<>();
+            Vertice atual = destino;
+            while (atual != null) {
+                if (!visitadosNoCaminho.add(atual)) {
+                    return Collections.emptyList();
+                }
+                caminho.add(0, atual);
+                if (atual.equals(origem)) {
+                    return caminho; // Rota completa encontrada.
+                }
+                atual = predecessores.get(atual);
+            }
+
+            return Collections.emptyList(); // Cadeia não chegou à origem.
+        }
+    }
+
+    public ResultadoBellmanFord bellmanFord(String rotuloOrigem) {
+        return bellmanFord(rotuloOrigem, true, false);
+    }
+
+    public ResultadoBellmanFord bellmanFord(String rotuloOrigem, boolean exibirPassoAPasso) {
+        return bellmanFord(rotuloOrigem, true, exibirPassoAPasso);
+    }
+
+    public ResultadoBellmanFord bellmanFord(String rotuloOrigem, boolean paradaAntecipada, boolean exibirPassoAPasso) {
+        Vertice orig = getVerticePorRotulo(rotuloOrigem);
+        if (orig == null) {
+            throw new IllegalArgumentException("Vértice de origem não encontrado: " + rotuloOrigem);
+        }
+        return bellmanFord(orig, this.arestas, paradaAntecipada, exibirPassoAPasso);
+    }
+
+    public ResultadoBellmanFord bellmanFord(Vertice origem, boolean paradaAntecipada, boolean exibirPassoAPasso) {
+        return bellmanFord(origem, this.arestas, paradaAntecipada, exibirPassoAPasso);
+    }
+
+    /**
+     * Executa o algoritmo de Bellman-Ford preservando os nomes e etapas do pseudocódigo:
+     * inicialização, até |V|-1 passadas com parada antecipada e detecção de ciclo negativo alcançável.
+     */
+    public ResultadoBellmanFord bellmanFord(Vertice origem, List<Aresta> ordemArestas,
+                                            boolean paradaAntecipada, boolean exibirPassoAPasso) {
+        ResultadoBellmanFord res = new ResultadoBellmanFord();
+        res.origem = origem;
+
+        // PASSO 1 – INICIALIZAR DISTÂNCIAS E PREDECESSORES
+        for (Vertice v : this.vertices) {
+            res.distancias.put(v, INFINITO); // Ainda não há rota conhecida.
+            res.predecessores.put(v, null);  // Nenhum predecessor registrado (NULO).
+        }
+        res.distancias.put(origem, 0);       // Custo da origem para ela mesma.
+
+        if (exibirPassoAPasso) {
+            System.out.println("Estado inicial -> distancia: " + formatarDistancias(res.distancias)
+                    + " | anterior: " + formatarPredecessores(res.predecessores));
+        }
+
+        // PASSO 2 – REPETIR ATÉ |V|-1 PASSADAS
+        int maxPassadas = Math.max(0, this.vertices.size() - 1);
+        for (int i = 1; i <= maxPassadas; i++) {
+            boolean mudou = false; // Detecta se houve melhoria nesta passada.
+
+            for (Aresta aresta : ordemArestas) {
+                Vertice u = aresta.getOrigem();
+                Vertice v = aresta.getDestino();
+                int peso = aresta.getPeso();
+
+                int distU = res.distancias.getOrDefault(u, INFINITO);
+                // Relaxamento apenas quando u é alcançável e há melhora estrita (<)
+                if (distU != INFINITO) {
+                    int candidato = distU + peso;
+                    int distV = res.distancias.getOrDefault(v, INFINITO);
+                    if (candidato < distV) {
+                        res.distancias.put(v, candidato);
+                        res.predecessores.put(v, u);
+                        mudou = true;
+                    }
+                }
+            }
+
+            res.passadasExecutadas = i;
+
+            if (exibirPassoAPasso) {
+                System.out.println("\nPassada " + i + " (mudou = " + (mudou ? "verdadeiro" : "falso") + "):");
+                System.out.println("  distancia: " + formatarDistancias(res.distancias));
+                System.out.println("  anterior : " + formatarPredecessores(res.predecessores));
+            }
+
+            // Parada antecipada: se nenhuma aresta melhorou nesta passada, as distâncias já estabilizaram
+            if (paradaAntecipada && !mudou) {
+                if (exibirPassoAPasso) {
+                    System.out.println("  -> Parada antecipada: nenhuma melhora na passada " + i + ".");
+                }
+                break;
+            }
+        }
+
+        // PASSO 3 – TESTAR CICLO NEGATIVO ALCANÇÁVEL
+        for (Aresta aresta : ordemArestas) {
+            Vertice u = aresta.getOrigem();
+            Vertice v = aresta.getDestino();
+            int peso = aresta.getPeso();
+
+            int distU = res.distancias.getOrDefault(u, INFINITO);
+            int distV = res.distancias.getOrDefault(v, INFINITO);
+            if (distU != INFINITO && distU + peso < distV) {
+                res.possuiCicloNegativo = true;
+                res.arestaCicloNegativo = aresta;
+                return res;
+            }
+        }
+
+        // PASSO 4 – DEVOLVER RESULTADOS
+        res.possuiCicloNegativo = false;
+        return res;
     }
 
     /**
